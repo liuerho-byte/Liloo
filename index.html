@@ -311,26 +311,28 @@ document.getElementById('btnReset').onclick=function(){
   drawPresets();render();
 };
 
-document.getElementById('btnSave').onclick=function(){
+document.getElementById('btnSave').onclick=async function(){
   const ec=document.createElement('canvas');
   drawTo(ec,false,false);
   const dataUrl=ec.toDataURL('image/jpeg',0.94);
 
-  // 1. Попытка обычного скачивания
-  const a=document.createElement('a');
-  a.href=dataUrl;
-  a.download='darkroom-neon-'+Date.now()+'.jpg';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  try{
+    const res=await fetch(dataUrl);
+    const blob=await res.blob();
+    const file=new File([blob],'darkroom-neon-'+Date.now()+'.jpg',{type:'image/jpeg'});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file],title:'Darkroom Neon'});
+      return;
+    }
+  }catch(e){}
 
-  // 2. Окно предпросмотра для APK (если скачивание заблокировано оболочкой)
   const modal=document.createElement('div');
   modal.style.cssText='position:fixed;inset:0;background:rgba(5,5,10,0.95);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;text-align:center;';
-  modal.innerHTML='<div style="color:#00f0ff;font-weight:bold;margin-bottom:10px;font-size:14px;">ЗАЖМИ ФОТО ПАЛЬЦЕМ → «СОХРАНИТЬ ИЗОБРАЖЕНИЕ»</div><img src="'+dataUrl+'" style="max-width:100%;max-height:72vh;border-radius:10px;border:2px solid #ff1e8a;box-shadow:0 0 20px rgba(255,30,138,0.5);"><button id="closeModal" style="margin-top:16px;padding:12px 24px;border-radius:10px;background:#ff1e8a;color:#fff;border:none;font-weight:bold;font-size:13px;">ЗАКРЫТЬ</button>';
+  modal.innerHTML='<div style="color:#00f0ff;font-weight:bold;margin-bottom:10px;font-size:14px;">ЗАЖМИ ФОТО ПАЛЬЦЕМ → «СОХРАНИТЬ»</div><img src="'+dataUrl+'" style="max-width:100%;max-height:72vh;border-radius:10px;border:2px solid #ff1e8a;"><button id="closeModal" style="margin-top:16px;padding:12px 24px;border-radius:10px;background:#ff1e8a;color:#fff;border:none;font-weight:bold;font-size:13px;">ЗАКРЫТЬ</button>';
   document.body.appendChild(modal);
   document.getElementById('closeModal').onclick=function(){document.body.removeChild(modal);};
 };
+
 
 drawPresets();
 makeDemo();
