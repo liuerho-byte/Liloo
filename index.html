@@ -176,8 +176,9 @@ function drawPresets(){
   });
 }
 
-function drawTo(tc,orig){
-  const t=tc.getContext('2d'),sw=st.rotate%180!==0,max=1600;
+function drawTo(tc,orig,isPreview){
+  const t=tc.getContext('2d'),sw=st.rotate%180!==0;
+  const max=isPreview?750:1800;
   let w=srcImg.naturalWidth||720,h=srcImg.naturalHeight||900;
   if(Math.max(w,h)>max){const s=max/Math.max(w,h);w=Math.round(w*s);h=Math.round(h*s);}
   tc.width=sw?h:w;tc.height=sw?w:h;
@@ -193,67 +194,43 @@ function drawTo(tc,orig){
   const p=P.find(function(x){return x.id===st.preset;}),al=st.intensity/100;
   if(p&&p.t!=='none'&&al>0){
     if(p.t==='rainbow'){
-      t.save();
-      t.globalCompositeOperation='overlay';
-      t.globalAlpha=al*.75;
+      t.save();t.globalCompositeOperation='overlay';t.globalAlpha=al*.75;
       const rg=t.createLinearGradient(0,0,tc.width,tc.height);
       rg.addColorStop(0,'#ff007f');rg.addColorStop(.28,'#ff7b00');rg.addColorStop(.52,'#a8ff00');rg.addColorStop(.76,'#00e5ff');rg.addColorStop(1,'#9d00ff');
-      t.fillStyle=rg;t.fillRect(0,0,tc.width,tc.height);
-      t.restore();
+      t.fillStyle=rg;t.fillRect(0,0,tc.width,tc.height);t.restore();
     }else{
       const id=t.getImageData(0,0,tc.width,tc.height),d=id.data;
       for(let i=0;i<d.length;i+=4){
         const r=d[i],g=d[i+1],b=d[i+2];
         const lum=(.299*r+.587*g+.114*b)/255;
-        // S-кривая для глубины теней и объёма
         const curve=lum*lum*(3-2*lum);
         let nr=r,ng=g,nb=b;
-
         if(p.t==='bw'){
-          const v=curve*255;
-          nr=v*1.02;ng=v;nb=v*0.96;
+          const v=curve*255;nr=v*1.02;ng=v;nb=v*0.96;
         }else if(p.t==='tint'){
-          // Режим Soft Light + защита естественного тона кожи в средних тонах
           const skinProtect=(r>g&&g>b&&lum>0.25&&lum<0.8)?0.65:1.0;
           const mix=(0.25+curve*0.55)*skinProtect;
           nr=r*(1-mix)+(r*p.r/255)*mix*1.15;
           ng=g*(1-mix)+(g*p.g/255)*mix*1.15;
           nb=b*(1-mix)+(b*p.b/255)*mix*1.15;
         }else if(p.t==='duo'){
-          // Раздельное тонирование теней и светов с сохранением текстуры и объема
-          const shW=Math.pow(1-curve,1.35);
-          const hiW=Math.pow(curve,1.15);
-          const toneR=p.sr*shW+p.lr*hiW;
-          const toneG=p.sg*shW+p.lg*hiW;
-          const toneB=p.sb*shW+p.lb*hiW;
-          nr=r*0.32+toneR*0.78;
-          ng=g*0.32+toneG*0.78;
-          nb=b*0.32+toneB*0.78;
+          const shW=Math.pow(1-curve,1.35),hiW=Math.pow(curve,1.15);
+          nr=r*0.32+(p.sr*shW+p.lr*hiW)*0.78;
+          ng=g*0.32+(p.sg*shW+p.lg*hiW)*0.78;
+          nb=b*0.32+(p.sb*shW+p.lb*hiW)*0.78;
         }else if(p.t==='aqua'||p.t==='aqua2'){
-          const isBlue=(b>r && b>g*0.92);
-          const isGreen=(g>r && g>b);
+          const isBlue=(b>r&&b>g*0.92),isGreen=(g>r&&g>b);
           let sr=r,sg=g,sb=b;
-          if(isBlue){
-            sr=r*0.25;
-            sg=Math.min(255,g*(p.t==='aqua'?1.22:1.3)+24);
-            sb=Math.min(255,b*1.02+12);
-          }else if(isGreen){
-            sr=r*0.85;sg=g*0.88;sb=b*0.75;
-          }else{
-            sr=Math.min(255,r*1.12+10);
-            sg=g*0.95;
-            sb=b*0.76;
-          }
+          if(isBlue){sr=r*0.25;sg=Math.min(255,g*(p.t==='aqua'?1.22:1.3)+24);sb=Math.min(255,b*1.02+12);}
+          else if(isGreen){sr=r*0.85;sg=g*0.88;sb=b*0.75;}
+          else{sr=Math.min(255,r*1.12+10);sg=g*0.95;sb=b*0.76;}
           const shW=Math.pow(1-curve,1.3);
-          nr=sr*(1-shW*0.45)+6*shW;
-          ng=sg*(1-shW*0.45)+48*shW;
-          nb=sb*(1-shW*0.45)+56*shW;
+          nr=sr*(1-shW*0.45)+6*shW;ng=sg*(1-shW*0.45)+48*shW;nb=sb*(1-shW*0.45)+56*shW;
         }
         d[i]=r*(1-al)+Math.max(0,Math.min(255,nr))*al;
         d[i+1]=g*(1-al)+Math.max(0,Math.min(255,ng))*al;
         d[i+2]=b*(1-al)+Math.max(0,Math.min(255,nb))*al;
       }
-
       t.putImageData(id,0,0);
     }
   }
@@ -278,15 +255,18 @@ function drawTo(tc,orig){
   }
 }
 
-
+let renderTimer=null;
 function render(){
   if(!srcImg.complete)return;
-  drawTo(canvas,false);
-  if(st.compare){
-    const oc=document.createElement('canvas');drawTo(oc,true);
-    const sx=Math.round(canvas.width*st.split);
-    ctx.drawImage(oc,0,0,sx,canvas.height,0,0,sx,canvas.height);
-  }
+  if(renderTimer)cancelAnimationFrame(renderTimer);
+  renderTimer=requestAnimationFrame(function(){
+    drawTo(canvas,false,true);
+    if(st.compare){
+      const oc=document.createElement('canvas');drawTo(oc,true,true);
+      const sx=Math.round(canvas.width*st.split);
+      ctx.drawImage(oc,0,0,sx,canvas.height,0,0,sx,canvas.height);
+    }
+  });
 }
 
 document.getElementById('upload').onchange=function(e){
@@ -328,20 +308,28 @@ document.getElementById('btnReset').onclick=function(){
     const s=['intensity','glow','grain'].includes(id)?'%':'';
     document.getElementById('val'+id.charAt(0).toUpperCase()+id.slice(1)).textContent=st[id]+s;
   });
-  drawPresets();
-  render();
+  drawPresets();render();
 };
 
 document.getElementById('btnSave').onclick=function(){
   const ec=document.createElement('canvas');
-  drawTo(ec,false);
+  drawTo(ec,false,false);
   const dataUrl=ec.toDataURL('image/jpeg',0.94);
+
+  // 1. Попытка обычного скачивания
   const a=document.createElement('a');
   a.href=dataUrl;
   a.download='darkroom-neon-'+Date.now()+'.jpg';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+
+  // 2. Окно предпросмотра для APK (если скачивание заблокировано оболочкой)
+  const modal=document.createElement('div');
+  modal.style.cssText='position:fixed;inset:0;background:rgba(5,5,10,0.95);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;text-align:center;';
+  modal.innerHTML='<div style="color:#00f0ff;font-weight:bold;margin-bottom:10px;font-size:14px;">ЗАЖМИ ФОТО ПАЛЬЦЕМ → «СОХРАНИТЬ ИЗОБРАЖЕНИЕ»</div><img src="'+dataUrl+'" style="max-width:100%;max-height:72vh;border-radius:10px;border:2px solid #ff1e8a;box-shadow:0 0 20px rgba(255,30,138,0.5);"><button id="closeModal" style="margin-top:16px;padding:12px 24px;border-radius:10px;background:#ff1e8a;color:#fff;border:none;font-weight:bold;font-size:13px;">ЗАКРЫТЬ</button>';
+  document.body.appendChild(modal);
+  document.getElementById('closeModal').onclick=function(){document.body.removeChild(modal);};
 };
 
 drawPresets();
@@ -349,4 +337,3 @@ makeDemo();
 </script>
 </body>
 </html>
-
